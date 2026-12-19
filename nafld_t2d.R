@@ -1,165 +1,4 @@
-
-# MASLD genetic subtyping and GCKR: selected analysis code.
-# This file contains part of the analysis workflow, rather than all study scripts.
-# Update local data paths and provide your own LDlink token where needed.
-###NAFLD AND T2D####
-setwd('F:\\nafld-t2d')
-library(data.table)
-library(tidyverse)
-library(cowplot)
-library(survival)
-library(ggsci)
-
-
-# 1. Import SNP genotypes and align allele counts to the PDFF-increasing direction.
-snps <- fread('nafld_snps_query_data.csv')
-###convert all SNP allele to PDFF-increasing mode###
-snps <- snps %>% mutate(
-  rs1260326 = case_match(rs1260326,2~0,0~2,1~1),
-  rs429358  = case_match(rs429358,2~0,0~2,1~1),
-  rs28601761= case_match(rs28601761,2~0,0~2,1~1),
-  rs2792751 = case_match(rs2792751,2~0,0~2,1~1),
-  rs13389219= case_match(rs13389219,2~0,0~2,1~1),
-  rs7029757 = case_match(rs7029757,2~0,0~2,1~1),
-  rs11944752= case_match(rs11944752,2~0,0~2,1~1),
-  rs2862954 = case_match(rs2862954,2~0,0~2,1~1)
-)
-pdff <- fread('F:\\E\\UkbData\\PDFF_40314.csv')
-pdff <- pdff %>% select(eid.63726,pdff) %>% 
-  left_join(snps %>% select(-c('ID_1','missing','sex')),
-            by = c('eid.63726'='ID_2'))
-
-
-# 2. Prepare UKBB phenotypes, covariates and the discovery dataset.
-# Rename UKBB fields, handle missing values and merge genotype/PDFF data.
-ukb <- fread('F:\\ukb_alco_mafld.csv')
-#500938 184
-ukb2 <- ukb %>% mutate_if(
-  is.character,
-  function(x) ifelse(x == '',NA,x)) %>% 
-  mutate(
-    # DiaInterval = time_length(ymd(f.41280.0.0)-ymd(f.53.0.0),'day'),
-    DeathInterval = time_length(ymd(f.40000.0.0)-ymd(f.53.0.0),'day'),
-    CancerInterval = time_length(ymd(f.40005.0.0)-ymd(f.53.0.0),'day'),
-    survive = ifelse(is.na(f.40000.0.0),'survive','die')
-  )
-
-ukb3 <- ukb2 %>% rename(
-  eid = f.eid,sex = f.31.0.0,YearOfBirth = f.34.0.0,
-  attendingCentre = f.54.0.0,
-  MonthOfBirth = f.52.0.0,
-  WC = f.30000.0.0,RC = f.30010.0.0,HB = f.30020.0.0,
-  HaePer = f.30030.0.0,MCV = f.30040.0.0,MCH = f.30050.0.0,
-  MCHC = f.30060.0.0,RBCDW = f.30070.0.0,PLT = f.30080.0.0,
-  PLTC = f.30090.0.0,MPV = f.30100.0.0,PLTDW = f.30100.0.0,
-  LYM = f.30120.0.0,MON = f.30130.0.0,NEU = f.30140.0.0,
-  EOS = f.30150.0.0,BAS = f.30160.0.0,NRBC = f.30170.0.0,
-  LYMPer = f.30180.0.0,MonPer = f.30190.0.0,NeuPer = f.30200.0.0,
-  EsoPer = f.30210.0.0,BasPer = f.30220.0.0,NRBCPer = f.30230.0.0,
-  RetPer = f.30240.0.0,RET = f.30250.0.0,MRV = f.30260.0.0,
-  MSCV = f.30270.0.0,IRF = f.30280.0.0,HLSRPer = f.30290.0.0,
-  HLSR = f.30300.0.0,MALBUR = f.30500.0.0,CREUR = f.30510.0.0,
-  KaUR = f.30520.0.0,NaUR = f.30530.0.0,ALB = f.30600.0.0,
-  ALP = f.30610.0.0,ALT = f.30620.0.0,ApoA = f.30630.0.0,
-  ApoB = f.30640.0.0,AST = f.30650.0.0,DBi = f.30660.0.0,
-  UREA = f.30670.0.0,Ca = f.30680.0.0,CHL = f.30690.0.0,
-  CRE = f.30700.0.0,CRP = f.30710.0.0,CysC = f.30720.0.0,
-  GGT = f.30730.0.0,Glucose = f.30740.0.0,HbA1c = f.30750.0.0,
-  HDL = f.30760.0.0,IGF1 = f.30770.0.0,LDL = f.30780.0.0,
-  LipA = f.30790.0.0,OES = f.30800.0.0,PHOS = f.30810.0.0,
-  RHE = f.30820.0.0,SHBG = f.30830.0.0,TBi = f.30840.0.0,
-  TES = f.30850.0.0,TPro = f.30860.0.0,TRG = f.30870.0.0,
-  Urate = f.30880.0.0,VD = f.30890.0.0,
-  DateDeath = f.40000.0.0,DeathCause = f.40001.0.0,
-  DateCaDia = f.40005.0.0,TypeofCa = f.40006.0.0,
-  AgeDeath = f.40007.0.0,AgeCaDia = f.40008.0.0,
-  HistoCa = f.40011.0.0
-)
-ukb3 <- ukb3 %>% rename(handGripStrength = f.47.0.0,waistCir = f.48.0.0,hipCir = f.49.0.0,
-                        standingHeight = f.50.0.0,seatedHeight = f.51.0.0,dateAttendingCentre = f.53.0.0,
-                        cancerAgeOccurred = f.84.0.0,noncancerAgeOccurred = f.87.0.0,
-                        BirthWeightType = f.120.0.0,no.selfreportCA = f.134.0.0,
-                        no.selfreportNonCA = f.135.0.0,no.selfreportTreat = f.137.0.0,
-                        dateLossFollowup = f.191.0.0, averageTotalIncome = f.738.0.0,
-                        ageCompleteFulltimeEdu = f.845.0.0,
-                        no.daysWalk10 = f.864.0.0,
-                        no.daysModeAct = f.884.0.0,
-                        no.daysVigorAct = f.904.0.0,
-                        sleepDuration = f.1160.0.0,insomnia = f.1200.0.0,
-                        currentSmoke = f.1239.0.0,pastSmoke = f.1249.0.0,
-                        aolIntakeFreq = f.1558.0.0,redwine1 = f.1568.0.0,
-                        whitewine1 = f.1578.0.0,beer1 = f.1588.0.0,
-                        spirits1 = f.1598.0.0,fortifiedwine1 = f.1608.0.0,
-                        otherwine1 = f.5364.0.0,
-                        redwine2 = f.4407.0.0,
-                        whitewine2 = f.4418.0.0,beer2 = f.4429.0.0,
-                        spirits2 = f.4440.0.0,fortifiedwine2 = f.4451.0.0,
-                        otherwine2 = f.4462.0.0,
-                        wineChange = f.1628.0.0,
-                        CompBodysizeAt10 = f.1687.0.0,CompHeightsizeAt10= f.1697.0.0,
-                        overallHealth = f.2178.0.0,longstandingIll = f.2188.0.0,
-                        weightChange = f.2306.0.0,hadMajorOperation = f.2415.0.0,
-                        diabetesBydoctor = f.2443.0.0,caBydoctor = f.2453.0.0,
-                        otherSeriousIllBydoc = f.2473.0.0,
-                        hadPrescription = f.2492.0.0,ageMenarche = f.2714.0.0,
-                        hadOralContraceptivePill = f.2784.0.0,ageContraceptivePill=f.2794.0.0,
-                        ageLastUseCP = f.2804.0.0,ageSmoking = f.2867.0.0,
-                        forcedVitalCapacity = f.3062.0.0,FEV1 = f.3063.0.0,
-                        PeakExpiratoryFlow = f.3064.0.0,coffeeDrink = f.3089.0.0,
-                        DBP = f.4079.0.0,SBP = f.4080.0.0,
-                        Nevereateggsdairywheatsugar = f.6144.0.0,
-                        allowance = f.6146.0.0,dentalProbelm = f.6149.0.0,
-                        vascularDisBydoc = f.6150.0.0,otherDisBydoc = f.6152.0.0,
-                        medCholBPDiaF = f.6153.0.0,medPain = f.6154.0.0,
-                        vitaMineralSupp = f.6155.0.0,medCholBPDiaM = f.6177.0.0,
-                        otherDietarySupp = f.6179.0.0,birthweight = f.20022.0.0,
-                        illnessMom = f.20110.0.0,smokingStatus = f.20116.0.0,
-                        alcoholStatus = f.20117.0.0, NeuroticismScore = f.20127.0.0,
-                        ethnic = f.21000.0.0,BMI = f.21001.0.0,weight = f.21002.0.0,
-                        ageAssessment = f.21003.0.0,ageRecruitment = f.21022.0.0,
-                        IBS = f.21024.0.0,
-                        bodyFatPerc = f.23099.0.0,wholeBodyFatMass = f.23100.0.0,
-                        wholeBodyFatFreeMass = f.23101.0.0, BMI2 = f.23104.0.0,
-                        multipleDeprivationIndex = f.26410.0.0,
-                        IncomeScore = f.26411.0.0,
-                        healthScore = f.26413.0.0,
-                        educationScore = f.26414.0.0,
-                        housingScore = f.26415.0.0,
-                        crimeScore = f.26416.0.0,
-                        MPV = PLTDW, PLTDW = f.30110.0.0)
-ukb3 <- ukb3 %>% mutate(
-  age = year(dateAttendingCentre)-YearOfBirth,
-  education = ifelse(!is.na(educationScore),educationScore,
-                     ifelse(!is.na(f.26421.0.0),f.26421.0.0,f.26431.0.0))
-)
-
-ukb4 <- ukb3 %>% left_join(pdff,by = c('eid'='eid.63726'))
-ukb4 <- ukb4 %>%
-  mutate(
-    education = ifelse(is.na(education),median(education,na.rm = T),education),
-    averageTotalIncome = ifelse(is.na(averageTotalIncome)|averageTotalIncome<0,
-                                median(averageTotalIncome,na.rm = T),averageTotalIncome),
-    aolIntakeFreq = ifelse(!aolIntakeFreq %in% 1:6,3,aolIntakeFreq),
-    BMI = ifelse(is.na(BMI),median(BMI,na.rm = T),BMI),
-    smokingStatus = ifelse(!smokingStatus%in% 0:2,0,smokingStatus),
-    no.daysModeAct = ifelse(no.daysModeAct<0|is.na(no.daysModeAct),3,no.daysModeAct),
-    TRG = ifelse(is.na(TRG),median(TRG,na.rm = T),TRG),
-    HbA1c = ifelse(is.na(HbA1c),median(HbA1c,na.rm = T),HbA1c),
-    Glucose = ifelse(is.na(Glucose),median(Glucose,na.rm = T),Glucose),
-    pdff2 = scale(pdff)
-  ) %>% mutate(
-    no.daysModeAct2 = ifelse(no.daysModeAct<2,'0-1',ifelse(no.daysModeAct<5,'2-4','5-7')),
-    aolIntakeFreq2 = ifelse(aolIntakeFreq>=5,'Never',ifelse(aolIntakeFreq<=2,'Excess','Moderate')),
-    aolIntakeFreq2 = factor(aolIntakeFreq2,levels = c('Never','Moderate','Excess')),
-    TRG2= scale(TRG),
-    HbA1c2 = scale(HbA1c),
-    Glucose2 = scale(Glucose)
-  )
-ukb5 <- ukb4 %>% filter(ethnic %in% c(1001,1002,1003),
-                        !is.na(rs738409))
-#458407
-
-# 3. Link NMR metabolites to the UKBB data using the project-ID mapping.
+#1. Link NMR metabolites to the UKBB data using the project-ID mapping.
 # Select the triglyceride-related metabolite fields for clustering.
 metabolites <- fread('F:\\UKB-metabolites-updated.csv')
 ukb_eid_match <- read.csv('F:\\ukb_match_63726_92718.csv',sep = '\t')
@@ -176,7 +15,7 @@ tg <- ukb_mets$metID[grep('Triglyceride',ukb_mets$metabolites)]
 rsids <- names(snps)[5:22]
 
 
-# 4. Estimate covariate-adjusted SNP associations with TG-related metabolites.
+# 2. Estimate covariate-adjusted SNP associations with TG-related metabolites.
 # Save the association estimates in snps_tg.csv.
 df2 <- data.frame()
 for(i in 1:18){
@@ -202,7 +41,7 @@ df2 <- df2 %>% left_join(ukb_mets %>% select(1,3),by = c('Met'='metID'))
 write.csv(df2,'snps_tg.csv',row.names = F)
 
 
-# 5. Construct SNP metabolic profiles and perform k-means clustering.
+# 3. Construct SNP metabolic profiles and perform k-means clustering.
 # Display the elbow plot, PCA, t-SNE and cluster-centre heatmap.
 df2 <- read.csv('snps_tg.csv')
 snp_mets <- df2 %>% mutate(
@@ -275,7 +114,7 @@ pheatmap(
 
 
 
-# 6. Estimate individual-SNP associations with PDFF, TG, HbA1c and glucose.
+# 4. Estimate individual-SNP associations with PDFF, TG, HbA1c and glucose.
 # Save estimates and plot hepatic versus circulating TG effects.
 df2 <- data.frame()
 for(i in 1:18){
@@ -361,7 +200,7 @@ b <- ggplot(df3,aes(beta_PDFF,beta_TRG,color=group))+
 ukb5 <- ukb5 %>%
   mutate(
 
-# 7. Prepare additional biomarkers and calculate the four weighted PRSs.
+# 5. Prepare additional biomarkers and calculate the four weighted PRSs.
     CHL = ifelse(is.na(CHL),median(CHL,na.rm = T),CHL),
     LDL = ifelse(is.na(LDL),median(LDL,na.rm = T),LDL),
     HDL = ifelse(is.na(HDL),median(HDL,na.rm = T),HDL),
@@ -388,7 +227,7 @@ ukb5 <- ukb5 %>% mutate(
 
 
 
-# 8. Define the incident cohort and follow-up for T2D and liver outcomes.
+# 6. Define the incident cohort and follow-up for T2D and liver outcomes.
 # Exclude baseline disease and merge the incident diagnosis records.
 ###association between PRS and T2D###
 diagData <- fread('F:\\E\\UkbData\\diagData_icd10_20221031.csv')
@@ -473,7 +312,7 @@ ukb6 <- ukb6 %>% mutate(
 fwrite(ukb6,'analyzingData.csv')
 
 
-# 9. Estimate covariate-adjusted associations between PRSs and biomarkers.
+# 7. Estimate covariate-adjusted associations between PRSs and biomarkers.
 ukb6 <- fread('analyzingData.csv')
 ukb6 <- ukb6 %>% mutate(
   IR = TRG/HDL
@@ -576,7 +415,7 @@ a <- ggplot(df2,aes(beta,BioName,color=SNP))+
 
 
 
-# 10. Fit Cox models for incident disease, including all four PRSs together.
+# 8. Fit Cox models for incident disease, including all four PRSs together.
 # Summarise hazard ratios and confidence intervals and draw forest plots.
 fit_cox <- coxph(Surv(followUp_days_T2D,T2D)~sex+age+averageTotalIncome+aolIntakeFreq2+
                    BMI+education+smokingStatus+no.daysModeAct2+loweringINS+
@@ -680,7 +519,7 @@ plot_grid(plot_grid(a+theme(legend.position = 'none'),
 
 
 
-# 11. Examine combined and alternative genetic-score groupings.
+# 9. Examine combined and alternative genetic-score groupings.
 ###integrating prs2-4 together
 ukb6 <- ukb6 %>% mutate(
   prs234 = rs58542926*0.34+rs187429064*0.39+rs13389219*0.054+
@@ -716,7 +555,7 @@ summary(fit_cox)
 # prs24                    1.2433       1.1820    1.3099
 
 
-# 12. Plot T2D cumulative risk across PRS categories.
+# 10. Plot T2D cumulative risk across PRS categories.
 # Predictions below use the specified age and sex values.
 ###cumulative incidence of T2D
 ukb6 <- ukb6 %>% mutate(
@@ -935,7 +774,7 @@ plot_grid(a,b,ncol = 2)
 
 
 
-# 13. Perform two-sample MR using liver-fat SNPs and cluster-specific instruments.
+# 11. Perform two-sample MR using liver-fat SNPs and cluster-specific instruments.
 # Prepare summary statistics, harmonise alleles and estimate MR associations.
 ####MR analysis
 library(TwoSampleMR)
@@ -1809,7 +1648,7 @@ plot_grid(plot_grid(a+theme(legend.position = 'none'),
 
 
 
-# 14. Plot regional GWAS associations around GCKR and rs28601761.
+# 12. Plot regional GWAS associations around GCKR and rs28601761.
 # Retrieve LD information for the locus plots using your own LDlink token.
 ####colocalization for rs1260326
 library(EnsDb.Hsapiens.v75)
@@ -1868,7 +1707,7 @@ locus_plot(loc, labels = c("index"),
 
 
 
-# 15. Annotate and plot rs1260326 associations with circulating proteins.
+# 13. Annotate and plot rs1260326 associations with circulating proteins.
 ###volcano plot for proteins(Pietzner*, Wheeler* et al., Science, 2021)
 pros <- read.csv('rs1260326-Protein-omicsicence.csv')
 somalogic <- readxl::read_excel('SomalogicProteinIDs.xlsx')
@@ -1895,7 +1734,7 @@ ggplot(pros,aes(Effect,logP,color=strata(Pvalue<0.05/1590)))+
 
 
 
-# 16. Inspect protein QTLs, select/clump candidate instruments and plot effects.
+# 14. Inspect protein QTLs, select/clump candidate instruments and plot effects.
 ###MR GCKR-->T2D
 gckr_decode <- fread('5223_59_GCKR_GCKR.txt.gz')
 gckr_decode %>% filter(rsids == 'rs1260326')
@@ -1959,7 +1798,7 @@ a <- ggplot(df, aes(x = beta, y = protein, color = study, group = study)) +
   )
 
 
-# 17. Import T2D fine-mapping results and examine rs1260326-associated T2D risk.
+# 15. Import T2D fine-mapping results and examine rs1260326-associated T2D risk.
 ###fine mapping of rs1260326 on T2D
 fm_t2d <- fread('fineMappingT2D.tsv')
 fm_t2d <- fm_t2d %>% dplyr::filter(grepl('Type 2 diabetes',x = reportedTrait))
@@ -2023,7 +1862,7 @@ summary(model1)
 #6% decrease in T2D risk per allele (0.5% absolute decrease)
 
 
-# 18. Compare imported fine-mapping posterior probabilities across resources.
+# 16. Compare imported fine-mapping posterior probabilities across resources.
 ###Fine mapping
 
 
@@ -2065,7 +1904,7 @@ ggplot(df,aes(PIP,study,color=traits))+
        y = NULL)
 
 
-# 19. Extract reference genomic sequences for the GCKR region and export FASTA.
+# 17. Extract reference genomic sequences for the GCKR region and export FASTA.
 # 安装人类基因组
 BiocManager::install("BSgenome.Hsapiens.UCSC.hg38")
 library(BSgenome.Hsapiens.UCSC.hg38)
