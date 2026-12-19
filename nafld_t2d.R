@@ -1,7 +1,6 @@
 #1. Link NMR metabolites to the UKBB data using the project-ID mapping.
 # Select the triglyceride-related metabolite fields for clustering.
 metabolites <- fread('F:\\UKB-metabolites-updated.csv')
-ukb_eid_match <- read.csv('F:\\ukb_match_63726_92718.csv',sep = '\t')
 metabolites <- metabolites %>% left_join(ukb_eid_match,by = c('eid'='eid.92718'))
 metabolites <- metabolites %>% filter(!is.na(eid.63726))
 ukb5 <- ukb5 %>% left_join(metabolites,by = c('eid'='eid.63726'))
